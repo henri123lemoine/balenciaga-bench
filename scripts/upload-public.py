@@ -2,12 +2,11 @@
 # requires-python = ">=3.13"
 # dependencies = ["boto3", "python-dotenv"]
 # ///
-"""Upload submissions to the public R2 bucket and print shareable URLs.
+"""Upload a submission to the public R2 bucket and print its shareable URL.
 
-    uv run scripts/upload-public.py artifacts/<run-name>
+    uv run scripts/upload-public.py artifacts/<run>/movie.mp4 <model>-notld.mp4
 
-Keys are <parent-dir-name>/<filename>. Needs R2_ACCOUNT_ID, R2_ACCESS_KEY_ID,
-R2_SECRET_ACCESS_KEY, R2_PUBLIC_URL in .env.
+Needs R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_PUBLIC_URL in .env.
 """
 
 import json
@@ -31,11 +30,6 @@ s3 = boto3.client(
     region_name="auto",
 )
 
-files = [
-    file
-    for arg in sys.argv[1:]
-    for file in (sorted(Path(arg).glob("*.mp4")) if Path(arg).is_dir() else [Path(arg)])
-]
 
 def browser_safe_args(file: Path) -> list[str]:
     """Copy streams browsers can decode; re-encode anything else (model runs emit arbitrary codecs)."""
@@ -53,14 +47,14 @@ def browser_safe_args(file: Path) -> list[str]:
     )
 
 
-for file in files:
-    key = f"{file.resolve().parent.name}/{file.name}"
-    print(f"uploading {file} -> {key}", file=sys.stderr)
-    with tempfile.TemporaryDirectory() as tmp:
-        faststart = Path(tmp) / file.name
-        subprocess.run(
-            ["ffmpeg", "-v", "error", "-y", "-i", file, *browser_safe_args(file), "-movflags", "+faststart", faststart],
-            check=True,
-        )
-        s3.upload_file(str(faststart), "balenciaga-bench", key, ExtraArgs={"ContentType": "video/mp4"})
-    print(f"{os.environ['R2_PUBLIC_URL']}/{quote(key)}")
+file = Path(sys.argv[1])
+key = sys.argv[2] if len(sys.argv) > 2 else file.name
+print(f"uploading {file} -> {key}", file=sys.stderr)
+with tempfile.TemporaryDirectory() as tmp:
+    faststart = Path(tmp) / file.name
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-i", file, *browser_safe_args(file), "-movflags", "+faststart", faststart],
+        check=True,
+    )
+    s3.upload_file(str(faststart), "balenciaga-bench", key, ExtraArgs={"ContentType": "video/mp4"})
+print(f"{os.environ['R2_PUBLIC_URL']}/{quote(key)}")

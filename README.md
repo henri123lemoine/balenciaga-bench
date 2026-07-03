@@ -19,4 +19,4 @@ The agent is root in its container with internet access, and any GPUs on the hos
 
 ## Share
 
-`scripts/upload-public.py` uploads submissions to a public Cloudflare R2 bucket, remuxing with `+faststart` for instant seeking, and prints shareable links. See the script docstring for more detail.
+`scripts/upload-public.py` uploads submissions to the `balenciaga-bench` R2 bucket, remuxing with `+faststart` for instant seeking, and prints shareable `henrilemoine.com/balenciaga-it/<name>.mp4` links. See the script docstrings for more detail.
