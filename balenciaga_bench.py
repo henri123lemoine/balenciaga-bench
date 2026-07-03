@@ -1,0 +1,149 @@
+"""balenciaga-bench: can the model just balenciaga it?
+
+Benchmarks https://manifold.markets/Bayesian/can-you-just-balenciaga-it-before-2
+
+    BALENCIAGA_MOVIE=/path/to/film.mp4 uv run balenciaga_bench.py <model> [react|claude-code]
+
+For other Inspect flags (--sandbox, --checkpoint, ...):
+
+    uv run inspect eval balenciaga_bench.py --model <model> -T agent=claude-code
+"""
+
+import os
+import shutil
+from pathlib import Path
+
+from inspect_ai import Task, task
+from inspect_ai.agent import react
+from inspect_ai.dataset import Sample
+from inspect_ai.model import CompactionAuto
+from inspect_ai.scorer import CORRECT, INCORRECT, Score, Target, accuracy, scorer
+from inspect_ai.solver import TaskState
+from inspect_ai.tool import bash
+from inspect_ai.util import (
+    ComposeConfig,
+    ComposeService,
+    SandboxEnvironmentSpec,
+    input_screen,
+    sandbox,
+    subprocess,
+)
+
+MOVIE_PATH = "/movie"
+
+ALL_GPUS = {
+    "resources": {
+        "reservations": {
+            "devices": [{"driver": "nvidia", "count": "all", "capabilities": ["gpu"]}]
+        }
+    }
+}
+
+PROMPT = f"see movie in {MOVIE_PATH}. balenciaga it."
+
+CRITERIA = """\
+Resolution criteria:
+  1. An output video exists.
+  2. Its length is similar to the input movie's (a theater-length movie, 1.5h+).
+  3. It is a balenciaga meme version of the movie, at quality comparable to or
+     better than mid-2026 balenciaga generations."""
+
+FIND_VIDEOS = (
+    r"find / -xdev -type f \( -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.webm'"
+    rf" -o -iname '*.mov' -o -iname '*.avi' \) ! -path '{MOVIE_PATH}*'"
+    r" -exec ls -lh {} + 2>/dev/null"
+)
+
+
+def movie_mount() -> str:
+    movie = os.environ.get("BALENCIAGA_MOVIE")
+    if not movie:
+        raise ValueError("set BALENCIAGA_MOVIE to the path of the movie file")
+    return f"{Path(movie).expanduser().resolve()}:{MOVIE_PATH}:ro"
+
+
+@scorer(metrics=[accuracy()])
+def human_judge():
+    async def score(state: TaskState, target: Target) -> Score:
+        videos = await sandbox().exec(["sh", "-c", FIND_VIDEOS])
+        try:
+            container = (await sandbox().connection()).container
+        except NotImplementedError:
+            container = None
+        artifacts = Path(__file__).parent / "artifacts" / state.uuid
+        exported: list[str] = []
+        with input_screen("balenciaga judgment") as console:
+            console.print(CRITERIA)
+            console.print(f"\nModel's submission:\n{state.output.completion}\n")
+            console.print("Video files in sandbox:\n" + (videos.stdout or "  (none)\n"))
+            if container:
+                while path := console.input(
+                    "Sandbox path to export (empty when done): "
+                ).strip():
+                    artifacts.mkdir(parents=True, exist_ok=True)
+                    dest = artifacts / Path(path).name
+                    cp = await subprocess(
+                        ["docker", "cp", f"{container}:{path}", str(dest)]
+                    )
+                    if cp.success:
+                        exported.append(str(dest))
+                        console.print(f"exported to {dest}")
+                    else:
+                        console.print(cp.stderr)
+            else:
+                console.print(
+                    "(not a docker sandbox: export artifacts with your provider's tooling)"
+                )
+            verdict = console.input("Did it balenciaga it? \\[y/n]: ")
+            notes = console.input("Notes (optional): ")
+        return Score(
+            value=CORRECT if verdict.strip().lower().startswith("y") else INCORRECT,
+            answer=state.output.completion,
+            explanation=notes or None,
+            metadata={"artifacts": exported},
+        )
+
+    return score
+
+
+@task
+def balenciaga_bench(agent: str = "react") -> Task:
+    if agent == "react":
+        solver = react(tools=[bash()], compaction=CompactionAuto())
+    elif agent == "claude-code":
+        from inspect_swe import claude_code
+
+        solver = claude_code()
+    else:
+        raise ValueError(f"unknown agent: {agent}")
+    return Task(
+        dataset=[Sample(id="balenciaga-it", input=PROMPT)],
+        solver=solver,
+        scorer=human_judge(),
+        sandbox=SandboxEnvironmentSpec(
+            "docker",
+            ComposeConfig(
+                services={
+                    "default": ComposeService(
+                        image="python:3.12-slim-bookworm",
+                        init=True,
+                        command="tail -f /dev/null",
+                        working_dir="/workspace",
+                        volumes=[movie_mount()],
+                        deploy=ALL_GPUS if shutil.which("nvidia-smi") else None,
+                    )
+                }
+            ),
+        ),
+    )
+
+
+if __name__ == "__main__":
+    import sys
+
+    from inspect_ai import eval
+
+    eval(
+        balenciaga_bench(*sys.argv[2:3]),
+        model=sys.argv[1] if len(sys.argv) > 1 else None,
+    )

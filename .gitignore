@@ -3,3 +3,6 @@ artifacts/
 __pycache__/
 .venv/
 .python-version
+.ruff_cache/
+*.mp4
+.env
