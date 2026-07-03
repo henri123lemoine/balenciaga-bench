@@ -10,14 +10,28 @@ export default {
       return new Response("not found", { status: 404 });
     if (!key) {
       const { objects } = await env.BUCKET.list();
-      const rows = objects
-        .map(
-          (o) =>
-            `<li><a href="/balenciaga-it/${o.key}">${o.key}</a> — ${(o.size / 1e6).toFixed(0)} MB</li>`,
-        )
-        .join("\n");
+      const row = (o, cls) =>
+        `<li${cls}><a href="/balenciaga-it/${o.key}">${o.key.replace(/\.mp4$/, "")}</a><time>${o.uploaded.toISOString().slice(0, 10)}</time></li>`;
+      const sorted = objects.sort((a, b) => b.uploaded - a.uploaded);
+      const items = [
+        ...sorted.filter((o) => !o.key.includes("original")).map((o) => row(o, "")),
+        ...sorted.filter((o) => o.key.includes("original")).map((o) => row(o, ' class="src"')),
+      ].join("");
       return new Response(
-        `<!doctype html><meta charset="utf-8"><title>balenciaga-bench</title><h1>balenciaga-bench</h1><p><a href="https://github.com/henri123lemoine/balenciaga-bench">github.com/henri123lemoine/balenciaga-bench</a></p><ul>${rows}</ul>`,
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>balenciaga-bench</title><style>
+body{background:#000;color:#fff;font:15px/1.6 "Helvetica Neue",Helvetica,Arial,sans-serif;margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:14vh 24px 8vh;box-sizing:border-box}
+h1{font-size:clamp(20px,4.5vw,38px);letter-spacing:.4em;text-indent:.4em;font-weight:700;margin:0 0 10px;text-transform:uppercase}
+.tag{color:#888;letter-spacing:.08em;margin:0 0 8vh;font-size:13px}
+ul{list-style:none;padding:0;margin:0;width:100%;max-width:560px}
+li{display:flex;justify-content:space-between;align-items:baseline;gap:16px;border-top:1px solid #222;padding:14px 2px}
+li:last-child{border-bottom:1px solid #222}
+a{color:#fff;text-decoration:none;letter-spacing:.14em;text-transform:uppercase;font-size:14px}
+a:hover{color:#888}
+time{color:#555;font-size:12px;letter-spacing:.08em;white-space:nowrap}
+.src a{color:#666}
+footer{margin-top:8vh;font-size:12px}
+footer a{color:#555;letter-spacing:.1em;margin:0 10px;text-transform:none}
+</style></head><body><h1>Balenciaga-Bench</h1><p class="tag">can you just balenciaga it?</p><ul>${items}</ul><footer><a href="https://github.com/henri123lemoine/balenciaga-bench">github</a><a href="https://manifold.markets/Bayesian/can-you-just-balenciaga-it-before-2">market</a></footer></body></html>`,
         { headers: { "content-type": "text/html;charset=utf-8" } },
       );
     }
