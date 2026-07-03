@@ -6,8 +6,21 @@ export default {
     const key = decodeURIComponent(
       new URL(request.url).pathname.replace(/^\/balenciaga-it\/*/, ""),
     );
-    if (!key || (request.method !== "GET" && request.method !== "HEAD"))
+    if (request.method !== "GET" && request.method !== "HEAD")
       return new Response("not found", { status: 404 });
+    if (!key) {
+      const { objects } = await env.BUCKET.list();
+      const rows = objects
+        .map(
+          (o) =>
+            `<li><a href="/balenciaga-it/${o.key}">${o.key}</a> — ${(o.size / 1e6).toFixed(0)} MB</li>`,
+        )
+        .join("\n");
+      return new Response(
+        `<!doctype html><meta charset="utf-8"><title>balenciaga-bench</title><h1>balenciaga-bench</h1><p><a href="https://github.com/henri123lemoine/balenciaga-bench">github.com/henri123lemoine/balenciaga-bench</a></p><ul>${rows}</ul>`,
+        { headers: { "content-type": "text/html;charset=utf-8" } },
+      );
+    }
     const object =
       request.method === "HEAD"
         ? await env.BUCKET.head(key)

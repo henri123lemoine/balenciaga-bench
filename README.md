@@ -2,6 +2,8 @@
 
 [Inspect](https://inspect.aisi.org.uk/) eval for the Manifold market [*can you just balenciaga it? Before 2028*](https://manifold.markets/Bayesian/can-you-just-balenciaga-it-before-2): give the best general-purpose model a theater-length (1.5h+) movie file and the prompt "balenciaga it"; YES if it produces a similar-length balenciaga meme version at quality ≥ mid-2026 generations. Agents that call video models count; explaining what balenciaga-ing means is not allowed.
 
+All submissions (and the input movie) at [henrilemoine.com/balenciaga-it](https://henrilemoine.com/balenciaga-it/).
+
 ## Run
 
 The input movie defaults to [*Night of the Living Dead* (1968)](https://archive.org/details/NightOfTheLivingDeadRemasteredHD1) [96 min, public domain], downloaded on first run; set `BALENCIAGA_MOVIE=/path/to/film.mp4` to use any other internet-downloaded movie.
