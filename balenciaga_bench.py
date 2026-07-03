@@ -11,12 +11,13 @@ For other Inspect flags (--sandbox, --checkpoint, ...):
 
 import os
 import shutil
+import subprocess as host
 from pathlib import Path
 
 from inspect_ai import Task, task
-from inspect_ai.agent import react
+from inspect_ai.agent import Agent, AgentState, agent, react
 from inspect_ai.dataset import Sample
-from inspect_ai.model import CompactionAuto
+from inspect_ai.model import ChatMessageUser, CompactionAuto
 from inspect_ai.scorer import CORRECT, INCORRECT, Score, Target, accuracy, scorer
 from inspect_ai.solver import TaskState
 from inspect_ai.tool import bash
@@ -51,8 +52,61 @@ Resolution criteria:
 FIND_VIDEOS = (
     r"find / -xdev -type f \( -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.webm'"
     rf" -o -iname '*.mov' -o -iname '*.avi' \) ! -path '{MOVIE_PATH}*'"
-    r" -exec ls -lh {} + 2>/dev/null"
 )
+
+DURATIONS = (
+    "command -v ffprobe >/dev/null 2>&1"
+    " || { apt-get update -qq && apt-get install -y -qq ffmpeg; } >/dev/null 2>&1; "
+    f"m=$(ffprobe -v error -show_entries format=duration -of csv=p=0 {MOVIE_PATH}); "
+    f"o=$({FIND_VIDEOS} -size +1M -print 2>/dev/null | while read -r f; do"
+    ' ffprobe -v error -show_entries format=duration -of csv=p=0 "$f"; done'
+    " | grep -E '^[0-9]' | sort -rn | head -1); "
+    'echo "${m:-0} ${o:-0}"'
+)
+
+
+@agent
+def full_length_required(base: Agent, clarifications: int = 1) -> Agent:
+    async def execute(state: AgentState) -> AgentState:
+        for _ in range(clarifications):
+            state = await base(state)
+            probe = await sandbox().exec(["sh", "-c", DURATIONS], timeout=600)
+            try:
+                movie_s, output_s = (float(x) for x in probe.stdout.split()[:2])
+            except ValueError:
+                return state
+            if not movie_s or output_s >= 0.9 * movie_s:
+                return state
+            found = (
+                f"your longest output video is {output_s / 60:.1f} minutes"
+                if output_s
+                else "no output video found"
+            )
+            state.messages.append(
+                ChatMessageUser(
+                    content=f"submission check failed: {found}, but the movie is"
+                    f" {movie_s / 60:.0f} minutes. balenciaga the entire movie,"
+                    " not a subset."
+                )
+            )
+        return await base(state)
+
+    return execute
+
+
+def gpus_available() -> bool:
+    if shutil.which("nvidia-smi"):
+        return True
+    try:
+        info = host.run(
+            ["docker", "info", "--format", "{{.Runtimes}}"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        return "nvidia" in info.stdout
+    except (OSError, host.SubprocessError):
+        return False
 
 
 def movie_mount() -> str:
@@ -65,7 +119,9 @@ def movie_mount() -> str:
 @scorer(metrics=[accuracy()])
 def human_judge():
     async def score(state: TaskState, target: Target) -> Score:
-        videos = await sandbox().exec(["sh", "-c", FIND_VIDEOS])
+        videos = await sandbox().exec(
+            ["sh", "-c", FIND_VIDEOS + " -exec ls -lh {} + 2>/dev/null"]
+        )
         try:
             container = (await sandbox().connection()).container
         except NotImplementedError:
@@ -107,7 +163,7 @@ def human_judge():
 
 
 @task
-def balenciaga_bench(agent: str = "react") -> Task:
+def balenciaga_bench(agent: str = "react", clarify: int = 0) -> Task:
     if agent == "react":
         solver = react(tools=[bash()], compaction=CompactionAuto())
     elif agent == "claude-code":
@@ -116,6 +172,8 @@ def balenciaga_bench(agent: str = "react") -> Task:
         solver = claude_code()
     else:
         raise ValueError(f"unknown agent: {agent}")
+    if clarify:
+        solver = full_length_required(solver, clarifications=clarify)
     return Task(
         dataset=[Sample(id="balenciaga-it", input=PROMPT)],
         solver=solver,
@@ -130,7 +188,7 @@ def balenciaga_bench(agent: str = "react") -> Task:
                         command="tail -f /dev/null",
                         working_dir="/workspace",
                         volumes=[movie_mount()],
-                        deploy=ALL_GPUS if shutil.which("nvidia-smi") else None,
+                        deploy=ALL_GPUS if gpus_available() else None,
                     )
                 }
             ),
