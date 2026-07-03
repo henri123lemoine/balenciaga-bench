@@ -11,6 +11,8 @@ E.g.:
 uv run inspect eval balenciaga_bench.py --model <model> -T agent=claude-code
 ```
 
+`scripts/run-all.sh` runs the standard model × scaffold matrix sequentially (each run ends in interactive scoring).
+
 Nothing caps the run — no message/token/time limits are set, API errors retry indefinitely with backoff, bash has no timeout, and context-window fill is handled by compaction. For long runs: tmux, monitor with `inspect view`, add `--checkpoint --retry-on-error=3` to resume crashes via `inspect eval-retry logs/<file>.eval`.
 
 Scoring is human: when the agent stops, before sandbox teardown, the console lists video files found in the sandbox, `docker cp`s out any you name into `artifacts/` (gitignored), and asks y/n + notes — recorded in the `.eval` log.

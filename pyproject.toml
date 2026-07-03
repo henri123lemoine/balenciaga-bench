@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "anthropic>=0.116.0",
+    "google-genai>=2.10.0",
     "inspect-ai>=0.3.244",
     "inspect-swe>=0.2.63",
     "openai>=2.44.0",

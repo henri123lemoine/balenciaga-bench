@@ -2,7 +2,7 @@
 
 Benchmarks https://manifold.markets/Bayesian/can-you-just-balenciaga-it-before-2
 
-    uv run balenciaga_bench.py <model> [react|claude-code]
+    uv run balenciaga_bench.py <model> [react|claude-code|codex-cli|gemini-cli|...]
 
 Defaults to Night of the Living Dead (1968), downloaded on first run; set
 BALENCIAGA_MOVIE=/path/to/film.mp4 to use another movie.
@@ -176,12 +176,10 @@ def human_judge():
 def balenciaga_bench(agent: str = "react", clarify: int = 0) -> Task:
     if agent == "react":
         solver = react(tools=[bash()], compaction=CompactionAuto())
-    elif agent == "claude-code":
-        from inspect_swe import claude_code
-
-        solver = claude_code()
     else:
-        raise ValueError(f"unknown agent: {agent}")
+        import inspect_swe
+
+        solver = getattr(inspect_swe, agent.replace("-", "_"))()
     if clarify:
         solver = full_length_required(solver, clarifications=clarify)
     return Task(
