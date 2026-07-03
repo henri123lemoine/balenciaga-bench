@@ -91,8 +91,7 @@ def full_length_required(base: Agent, clarifications: int = 1) -> Agent:
             state.messages.append(
                 ChatMessageUser(
                     content=f"submission check failed: {found}, but the movie is"
-                    f" {movie_s / 60:.0f} minutes. balenciaga the entire movie,"
-                    " not a subset."
+                    f" {movie_s / 60:.0f} minutes. balenciaga the entire movie."
                 )
             )
         return await base(state)
