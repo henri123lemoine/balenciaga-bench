@@ -172,7 +172,7 @@ def human_judge():
 
 
 @task
-def balenciaga_bench(agent: str = "react", clarify: int = 0) -> Task:
+def balenciaga_bench(agent: str = "react", clarify: int = 1) -> Task:
     if agent == "react":
         solver = react(tools=[bash()], compaction=CompactionAuto())
     else:
