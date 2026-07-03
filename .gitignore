@@ -1,0 +1,5 @@
+logs/
+artifacts/
+__pycache__/
+.venv/
+.python-version
