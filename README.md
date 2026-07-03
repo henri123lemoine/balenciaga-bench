@@ -4,11 +4,11 @@
 
 ## Run
 
-It is recommended you download a public-domain, theater-length non-copyrighted input such as [*Night of the Living Dead* (1968)](https://archive.org/details/NightOfTheLivingDeadRemasteredHD1) [96 min], but any internet-downloaded movie works.
+The input movie defaults to [*Night of the Living Dead* (1968)](https://archive.org/details/NightOfTheLivingDeadRemasteredHD1) [96 min, public domain], downloaded on first run; set `BALENCIAGA_MOVIE=/path/to/film.mp4` to use any other internet-downloaded movie.
 
 E.g.:
 ```sh
-BALENCIAGA_MOVIE=night_of_the_living_dead_1968.mp4 uv run inspect eval balenciaga_bench.py --model <model> -T agent=claude-code
+uv run inspect eval balenciaga_bench.py --model <model> -T agent=claude-code
 ```
 
 Nothing caps the run — no message/token/time limits are set, API errors retry indefinitely with backoff, bash has no timeout, and context-window fill is handled by compaction. For long runs: tmux, monitor with `inspect view`, add `--checkpoint --retry-on-error=3` to resume crashes via `inspect eval-retry logs/<file>.eval`.

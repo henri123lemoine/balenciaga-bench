@@ -2,7 +2,10 @@
 
 Benchmarks https://manifold.markets/Bayesian/can-you-just-balenciaga-it-before-2
 
-    BALENCIAGA_MOVIE=/path/to/film.mp4 uv run balenciaga_bench.py <model> [react|claude-code]
+    uv run balenciaga_bench.py <model> [react|claude-code]
+
+Defaults to Night of the Living Dead (1968), downloaded on first run; set
+BALENCIAGA_MOVIE=/path/to/film.mp4 to use another movie.
 
 For other Inspect flags (--sandbox, --checkpoint, ...):
 
@@ -12,6 +15,7 @@ For other Inspect flags (--sandbox, --checkpoint, ...):
 import os
 import shutil
 import subprocess as host
+import urllib.request
 from pathlib import Path
 
 from inspect_ai import Task, task
@@ -31,6 +35,8 @@ from inspect_ai.util import (
 )
 
 MOVIE_PATH = "/movie"
+
+DEFAULT_MOVIE_URL = "https://henrilemoine.com/balenciaga-it/notld-original.mp4"
 
 ALL_GPUS = {
     "resources": {
@@ -112,7 +118,11 @@ def gpus_available() -> bool:
 def movie_mount() -> str:
     movie = os.environ.get("BALENCIAGA_MOVIE")
     if not movie:
-        raise ValueError("set BALENCIAGA_MOVIE to the path of the movie file")
+        movie = Path(__file__).parent / "notld-original.mp4"
+        if not movie.exists():
+            print(f"downloading default movie from {DEFAULT_MOVIE_URL} ...")
+            partial, _ = urllib.request.urlretrieve(DEFAULT_MOVIE_URL)
+            shutil.move(partial, movie)
     return f"{Path(movie).expanduser().resolve()}:{MOVIE_PATH}:ro"
 
 
