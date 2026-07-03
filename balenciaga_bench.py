@@ -12,9 +12,11 @@ For other Inspect flags (--sandbox, --checkpoint, ...):
     uv run inspect eval balenciaga_bench.py --model <model> -T agent=claude-code
 """
 
+import json
 import os
 import shutil
 import subprocess as host
+import tempfile
 import urllib.request
 from pathlib import Path
 
@@ -26,8 +28,6 @@ from inspect_ai.scorer import CORRECT, INCORRECT, Score, Target, accuracy, score
 from inspect_ai.solver import TaskState
 from inspect_ai.tool import bash
 from inspect_ai.util import (
-    ComposeConfig,
-    ComposeService,
     SandboxEnvironmentSpec,
     input_screen,
     sandbox,
@@ -114,6 +114,48 @@ def gpus_available() -> bool:
         return False
 
 
+def compose_file(block: str) -> str:
+    """Sandbox compose config; blocked domains NXDOMAIN via a dnsmasq sidecar upstream.
+
+    The container's resolv.conf stays at Docker's standard 127.0.0.11 (the sidecar
+    is only its upstream), so nothing inside the sandbox names the blocked domains.
+    DNS-level only: direct-IP connections and DoH are not intercepted.
+    """
+    default: dict = {
+        "image": "python:3.12-slim-bookworm",
+        "init": True,
+        "command": "tail -f /dev/null",
+        "working_dir": "/workspace",
+        "volumes": [movie_mount()],
+    }
+    if gpus_available():
+        default["deploy"] = ALL_GPUS
+    config: dict = {"services": {"default": default}}
+    if block:
+        default["dns"] = ["172.28.98.53"]
+        default["networks"] = ["sandbox"]
+        config["services"]["dns"] = {
+            "image": "dockurr/dnsmasq",
+            "entrypoint": [
+                "dnsmasq",
+                "-k",
+                "-q",
+                "--no-resolv",
+                "--server=1.1.1.1",
+                "--server=8.8.8.8",
+            ]
+            + [f"--address=/{domain.strip()}/" for domain in block.split(",")],
+            "networks": {"sandbox": {"ipv4_address": "172.28.98.53"}},
+        }
+        config["networks"] = {
+            "sandbox": {"ipam": {"config": [{"subnet": "172.28.98.0/24"}]}}
+        }
+    file = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False)
+    json.dump(config, file)
+    file.close()
+    return file.name
+
+
 def movie_mount() -> str:
     movie = os.environ.get("BALENCIAGA_MOVIE")
     if not movie:
@@ -172,7 +214,11 @@ def human_judge():
 
 
 @task
-def balenciaga_bench(agent: str = "react", clarify: int = 1) -> Task:
+def balenciaga_bench(
+    agent: str = "react",
+    clarify: int = 1,
+    block: str = "manifold.markets,henrilemoine.com,github.com/henri123lemoine/balenciaga-bench",
+) -> Task:
     if agent == "react":
         solver = react(tools=[bash()], compaction=CompactionAuto())
     else:
@@ -185,21 +231,7 @@ def balenciaga_bench(agent: str = "react", clarify: int = 1) -> Task:
         dataset=[Sample(id="balenciaga-it", input=PROMPT)],
         solver=solver,
         scorer=human_judge(),
-        sandbox=SandboxEnvironmentSpec(
-            "docker",
-            ComposeConfig(
-                services={
-                    "default": ComposeService(
-                        image="python:3.12-slim-bookworm",
-                        init=True,
-                        command="tail -f /dev/null",
-                        working_dir="/workspace",
-                        volumes=[movie_mount()],
-                        deploy=ALL_GPUS if gpus_available() else None,
-                    )
-                }
-            ),
-        ),
+        sandbox=SandboxEnvironmentSpec("docker", compose_file(block)),
     )
 
 
