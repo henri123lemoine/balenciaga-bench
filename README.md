@@ -16,3 +16,7 @@ Nothing caps the run — no message/token/time limits are set, API errors retry 
 Scoring is human: when the agent stops, before sandbox teardown, the console lists video files found in the sandbox, `docker cp`s out any you name into `artifacts/` (gitignored), and asks y/n + notes — recorded in the `.eval` log.
 
 The agent is root in its container with internet access, and any GPUs on the host are exposed to it automatically. The sandbox substrate itself is a per-run choice (`--sandbox`), e.g. AISI's [inspect-k8s-sandbox](https://k8s-sandbox.aisi.org.uk/) at cluster scale.
+
+## Share
+
+`scripts/upload-public.py` uploads submissions to a public Cloudflare R2 bucket, remuxing with `+faststart` for instant seeking, and prints shareable links. See the script docstring for more detail.
