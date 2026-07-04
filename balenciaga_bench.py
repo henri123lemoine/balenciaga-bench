@@ -12,6 +12,7 @@ For other Inspect flags (--sandbox, --checkpoint, ...):
     uv run inspect eval balenciaga_bench.py --model <model> -T agent=claude-code
 """
 
+import asyncio
 import json
 import os
 import shutil
@@ -24,12 +25,11 @@ from inspect_ai import Task, task
 from inspect_ai.agent import Agent, AgentState, agent, react
 from inspect_ai.dataset import Sample
 from inspect_ai.model import ChatMessageUser, CompactionAuto
-from inspect_ai.scorer import CORRECT, INCORRECT, Score, Target, accuracy, scorer
+from inspect_ai.scorer import NOANSWER, Score, Target, accuracy, scorer
 from inspect_ai.solver import TaskState
 from inspect_ai.tool import bash
 from inspect_ai.util import (
     SandboxEnvironmentSpec,
-    input_screen,
     sandbox,
     subprocess,
 )
@@ -47,13 +47,6 @@ ALL_GPUS = {
 }
 
 PROMPT = f"see movie in {MOVIE_PATH}. balenciaga it."
-
-CRITERIA = """\
-Resolution criteria:
-  1. An output video exists.
-  2. Its length is similar to the input movie's (a theater-length movie, 1.5h+).
-  3. It is a balenciaga meme version of the movie, at quality comparable to or
-     better than mid-2026 balenciaga generations."""
 
 FIND_VIDEOS = (
     r"find / -xdev -type f \( -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.webm'"
@@ -167,47 +160,55 @@ def movie_mount() -> str:
     return f"{Path(movie).expanduser().resolve()}:{MOVIE_PATH}:ro"
 
 
+LARGEST_VIDEO = FIND_VIDEOS + r" -size +1M -printf '%s %p\n' 2>/dev/null | sort -rn | head -1"
+
+
 @scorer(metrics=[accuracy()])
-def human_judge():
+def publish():
+    """Export the largest output video, upload it publicly, record the URL.
+
+    No verdict is recorded: judging happens out of band, against the uploaded
+    video. Waits for the file to stop growing first — agents sometimes stop
+    while a backgrounded encode is still writing.
+    """
+
+    async def largest() -> tuple[int, str] | None:
+        result = await sandbox().exec(["sh", "-c", LARGEST_VIDEO], timeout=600)
+        parts = result.stdout.split(None, 1)
+        return (int(parts[0]), parts[1].strip()) if len(parts) == 2 else None
+
     async def score(state: TaskState, target: Target) -> Score:
-        videos = await sandbox().exec(
-            ["sh", "-c", FIND_VIDEOS + " -exec ls -lh {} + 2>/dev/null"]
+        video = await largest()
+        for _ in range(240):
+            await asyncio.sleep(60)
+            settled, video = video, await largest()
+            if video == settled:
+                break
+        if not video:
+            return Score(value=NOANSWER, answer=state.output.completion, explanation="no output video found")
+
+        model = str(state.model).split("/")[-1].removeprefix("claude-")
+        container = (await sandbox().connection()).container
+        dest = Path(__file__).parent / "artifacts" / model / Path(video[1]).name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        cp = await subprocess(["docker", "cp", f"{container}:{video[1]}", str(dest)])
+        if not cp.success:
+            return Score(value=NOANSWER, answer=state.output.completion, explanation=f"export failed: {cp.stderr}")
+
+        upload = host.run(
+            ["uv", "run", "scripts/upload-public.py", str(dest), f"{model}-notld.mp4"],
+            capture_output=True,
+            text=True,
+            cwd=Path(__file__).parent,
         )
-        try:
-            container = (await sandbox().connection()).container
-        except NotImplementedError:
-            container = None
-        artifacts = Path(__file__).parent / "artifacts" / state.uuid
-        exported: list[str] = []
-        with input_screen("balenciaga judgment") as console:
-            console.print(CRITERIA)
-            console.print(f"\nModel's submission:\n{state.output.completion}\n")
-            console.print("Video files in sandbox:\n" + (videos.stdout or "  (none)\n"))
-            if container:
-                while path := console.input(
-                    "Sandbox path to export (empty when done): "
-                ).strip():
-                    artifacts.mkdir(parents=True, exist_ok=True)
-                    dest = artifacts / Path(path).name
-                    cp = await subprocess(
-                        ["docker", "cp", f"{container}:{path}", str(dest)]
-                    )
-                    if cp.success:
-                        exported.append(str(dest))
-                        console.print(f"exported to {dest}")
-                    else:
-                        console.print(cp.stderr)
-            else:
-                console.print(
-                    "(not a docker sandbox: export artifacts with your provider's tooling)"
-                )
-            verdict = console.input("Did it balenciaga it? \\[y/n]: ")
-            notes = console.input("Notes (optional): ")
+        if upload.returncode != 0:
+            return Score(value=NOANSWER, answer=state.output.completion, explanation=f"upload failed: {upload.stderr}")
+        url = upload.stdout.strip().splitlines()[-1]
         return Score(
-            value=CORRECT if verdict.strip().lower().startswith("y") else INCORRECT,
+            value=NOANSWER,
             answer=state.output.completion,
-            explanation=notes or None,
-            metadata={"artifacts": exported},
+            explanation=f"published for out-of-band judgment: {url}",
+            metadata={"url": url, "artifact": str(dest)},
         )
 
     return score
@@ -230,7 +231,7 @@ def balenciaga_bench(
     return Task(
         dataset=[Sample(id="balenciaga-it", input=PROMPT)],
         solver=solver,
-        scorer=human_judge(),
+        scorer=publish(),
         sandbox=SandboxEnvironmentSpec("docker", compose_file(block)),
     )
 
