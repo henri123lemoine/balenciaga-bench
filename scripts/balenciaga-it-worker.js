@@ -3,16 +3,19 @@
 // henrilemoine.com/balenciaga-it/*); uploads via upload-public.py appear instantly.
 export default {
   async fetch(request, env) {
-    const key = decodeURIComponent(
+    let key = decodeURIComponent(
       new URL(request.url).pathname.replace(/^\/balenciaga-it\/*/, ""),
     );
+    if (key.endsWith("/")) key += "index.html";
     if (request.method !== "GET" && request.method !== "HEAD")
       return new Response("not found", { status: 404 });
     if (!key) {
       const { objects } = await env.BUCKET.list();
       const row = (o, cls) =>
         `<li${cls}><a href="/balenciaga-it/${o.key}">${o.key.replace(/\.mp4$/, "")}</a><time>${o.uploaded.toISOString().slice(0, 10)}</time></li>`;
-      const sorted = objects.sort((a, b) => b.uploaded - a.uploaded);
+      const sorted = objects
+        .filter((o) => !o.key.includes("/") && o.key.endsWith(".mp4"))
+        .sort((a, b) => b.uploaded - a.uploaded);
       const items = [
         ...sorted.filter((o) => !o.key.includes("original")).map((o) => row(o, "")),
         ...sorted.filter((o) => o.key.includes("original")).map((o) => row(o, ' class="src"')),
@@ -31,7 +34,7 @@ time{color:#555;font-size:12px;letter-spacing:.08em;white-space:nowrap}
 .src a{color:#666}
 footer{margin-top:8vh;font-size:12px}
 footer a{color:#555;letter-spacing:.1em;margin:0 10px;text-transform:none}
-</style></head><body><h1>Balenciaga-Bench</h1><p class="tag">can you just balenciaga it?</p><ul>${items}</ul><footer><a href="https://github.com/henri123lemoine/balenciaga-bench">github</a><a href="https://manifold.markets/Bayesian/can-you-just-balenciaga-it-before-2">market</a></footer></body></html>`,
+</style></head><body><h1>Balenciaga-Bench</h1><p class="tag">can you just balenciaga it?</p><ul>${items}</ul><footer><a href="/balenciaga-it/logs/">transcripts</a><a href="https://github.com/henri123lemoine/balenciaga-bench">github</a><a href="https://manifold.markets/Bayesian/can-you-just-balenciaga-it-before-2">market</a></footer></body></html>`,
         { headers: { "content-type": "text/html;charset=utf-8" } },
       );
     }
