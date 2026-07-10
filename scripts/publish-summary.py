@@ -100,7 +100,7 @@ def load_run(log_path: Path) -> dict:
         "cost": run_cost(log.stats.model_usage or {}),
         "narrative": narrative,
         "answer": score.answer,
-        "url": score.metadata.get("url"),
+        "url": (score.metadata or {}).get("url"),
     }
 
 
