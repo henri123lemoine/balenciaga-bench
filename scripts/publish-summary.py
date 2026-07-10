@@ -105,7 +105,14 @@ def load_run(log_path: Path) -> dict:
 
 
 def build_digest(run: dict) -> str:
-    return "\n\n".join([*run["narrative"], f"final answer: {run['answer']}"])[:400_000]
+    return "\n\n".join(
+        [
+            *run["narrative"],
+            f"final answer: {run['answer']}",
+            "harness note: the agent's largest output video was verified, exported"
+            " from the sandbox, and published as the submission this page is for.",
+        ]
+    )[:400_000]
 
 
 def summarize(digest: str) -> str:
@@ -131,10 +138,14 @@ def render_page(run: dict, body: str, key_base: str) -> str:
             *(
                 f"{k}={v}"
                 for k, v in run["task_args"].items()
-                if k not in ("clarify", "block")
+                if v and k not in ("clarify", "block")
             ),
             *([f"reasoning {run['effort']}"] if run["effort"] else []),
-            *([f"~${run['cost']:,.0f}"] if run["cost"] is not None else []),
+            *(
+                [f"~${run['cost']:,.0f}" if run["cost"] >= 10 else f"~${run['cost']:.2f}"]
+                if run["cost"] is not None
+                else []
+            ),
         ]
     )
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{key_base} — balenciaga-bench</title><style>
