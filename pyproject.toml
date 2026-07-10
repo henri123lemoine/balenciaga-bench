@@ -11,3 +11,6 @@ dependencies = [
     "inspect-swe>=0.2.63",
     "openai>=2.44.0",
 ]
+
+[tool.uv.sources]
+inspect-ai = { git = "https://github.com/UKGovernmentBEIS/inspect_ai" }
