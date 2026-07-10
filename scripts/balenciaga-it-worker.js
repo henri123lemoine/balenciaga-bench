@@ -11,8 +11,12 @@ export default {
       return new Response("not found", { status: 404 });
     if (!key) {
       const { objects } = await env.BUCKET.list();
-      const row = (o, cls) =>
-        `<li${cls}><a href="/balenciaga-it/${o.key}">${o.key.replace(/\.mp4$/, "")}</a><time>${o.uploaded.toISOString().slice(0, 10)}</time></li>`;
+      const keys = new Set(objects.map((o) => o.key));
+      const row = (o, cls) => {
+        const base = o.key.replace(/\.mp4$/, "");
+        const main = keys.has(`${base}.html`) ? `${base}.html` : o.key;
+        return `<li${cls}><a href="/balenciaga-it/${main}">${base}</a><span><a class="mp4" href="/balenciaga-it/${o.key}" title="movie file">&#127902;</a><time>${o.uploaded.toISOString().slice(0, 10)}</time></span></li>`;
+      };
       const sorted = objects
         .filter((o) => !o.key.includes("/") && o.key.endsWith(".mp4"))
         .sort((a, b) => b.uploaded - a.uploaded);
@@ -31,6 +35,9 @@ li:last-child{border-bottom:1px solid #222}
 a{color:#fff;text-decoration:none;letter-spacing:.14em;text-transform:uppercase;font-size:14px}
 a:hover{color:#888}
 time{color:#555;font-size:12px;letter-spacing:.08em;white-space:nowrap}
+li span{display:flex;gap:14px;align-items:baseline}
+.mp4{font-size:13px;opacity:.5}
+.mp4:hover{opacity:1}
 .src a{color:#666}
 footer{margin-top:8vh;font-size:12px}
 footer a{color:#555;letter-spacing:.1em;margin:0 10px;text-transform:none}

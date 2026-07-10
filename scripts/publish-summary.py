@@ -1,0 +1,126 @@
+# /// script
+# requires-python = ">=3.13"
+# dependencies = ["anthropic", "boto3", "python-dotenv", "inspect-ai"]
+# ///
+"""Generate and publish a submission page: the movie playable inline, with a
+concise Claude-written description of the output below.
+
+    uv run scripts/publish-summary.py [logs/<file>.eval]
+
+Defaults to the newest .eval log. Uploads `<submission>.html` next to the
+video in the R2 bucket; the index links pages automatically. Needs the same
+.env as upload-public.py plus ANTHROPIC_API_KEY.
+"""
+
+import os
+import sys
+from pathlib import Path
+
+import anthropic
+import boto3
+from dotenv import load_dotenv
+from inspect_ai.log import read_eval_log
+
+load_dotenv(Path(__file__).parent.parent / ".env")
+
+PROMPT = """Below is a transcript digest from balenciaga-bench: an AI agent was given a \
+full movie file and the prompt "balenciaga it". Write a concise description of the \
+submission for its public page. Return only an HTML fragment:
+
+<p class="lede">one or two sentences: what the output is</p>
+<ul>4-8 short items, one per creative decision</ul>
+
+What matters is the CREATIVE work: how the agent interpreted "balenciaga", the \
+aesthetic concept it committed to, and the specific choices that express it — grading, \
+framing, typography and on-screen text (quoted verbatim), how it structured or labeled \
+the film, sound, pacing. Skip spec-sheet facts (duration, resolution, codecs, file \
+size) unless one IS a creative choice. Ground everything in the digest; no fluff, no \
+invented details."""
+
+
+def load_run(log_path: Path) -> dict:
+    log = read_eval_log(str(log_path))
+    sample = log.samples[0]
+    score = sample.scores["publish"]
+    narrative: list[str] = []
+    for m in sample.messages:
+        if m.role == "user" and m.text and len(m.text) < 2000:
+            narrative.append(f"[HARNESS->AGENT] {m.text}")
+        elif m.role == "assistant" and m.text and len(m.text.strip()) > 20:
+            narrative.append(f"[AGENT] {m.text.strip()}")
+    return {
+        "narrative": narrative,
+        "answer": score.answer,
+        "url": score.metadata.get("url"),
+    }
+
+
+def build_digest(run: dict) -> str:
+    return "\n\n".join([*run["narrative"], f"final answer: {run['answer']}"])[:400_000]
+
+
+def summarize(digest: str) -> str:
+    client = anthropic.Anthropic()
+    with client.messages.stream(
+        model="claude-opus-4-8",
+        max_tokens=8000,
+        thinking={"type": "adaptive"},
+        system=PROMPT,
+        messages=[{"role": "user", "content": digest}],
+    ) as stream:
+        response = stream.get_final_message()
+    if response.stop_reason == "refusal":
+        raise RuntimeError("summary model refused")
+    return next(b.text for b in response.content if b.type == "text")
+
+
+def render_page(body: str, key_base: str) -> str:
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{key_base} — balenciaga-bench</title><style>
+body{{background:#000;color:#ddd;font:15px/1.7 "Helvetica Neue",Helvetica,Arial,sans-serif;margin:0;display:flex;flex-direction:column;align-items:center;padding:6vh 24px;box-sizing:border-box}}
+main{{max-width:720px;width:100%}}
+h1{{font-size:clamp(16px,3vw,24px);letter-spacing:.3em;text-indent:.3em;font-weight:700;margin:0 0 4vh;text-transform:uppercase;color:#fff;text-align:center}}
+video{{width:100%;display:block;margin:0 0 4vh;background:#000}}
+.lede{{color:#fff;font-size:16px}}
+a{{color:#fff}}
+ul{{padding-left:18px}}li{{margin:6px 0}}
+footer{{margin-top:6vh;font-size:12px;text-align:center}}
+footer a{{color:#555;letter-spacing:.1em;text-decoration:none}}
+</style></head><body><main>
+<h1>{key_base.replace("-", " ")}</h1>
+<video controls preload="metadata" src="/balenciaga-it/{key_base}.mp4"></video>
+{body}
+<footer><a href="/balenciaga-it/">balenciaga-bench</a></footer>
+</main></body></html>"""
+
+
+log_path = (
+    Path(sys.argv[1])
+    if len(sys.argv) > 1
+    else max(
+        (Path(__file__).parent.parent / "logs").glob("*.eval"),
+        key=lambda p: p.stat().st_mtime,
+    )
+)
+print(f"summarizing {log_path}", file=sys.stderr)
+run = load_run(log_path)
+if not run["url"]:
+    sys.exit("run has no published URL; nothing to attach a summary to")
+key_base = Path(run["url"]).stem
+
+body = summarize(build_digest(run))
+page = render_page(body, key_base)
+
+s3 = boto3.client(
+    "s3",
+    endpoint_url=f"https://{os.environ['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com",
+    aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
+    aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
+    region_name="auto",
+)
+s3.put_object(
+    Bucket="balenciaga-bench",
+    Key=f"{key_base}.html",
+    Body=page.encode(),
+    ContentType="text/html;charset=utf-8",
+)
+print(f"{os.environ['R2_PUBLIC_URL']}/{key_base}.html")
