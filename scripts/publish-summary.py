@@ -12,16 +12,59 @@ video in the R2 bucket; the index links pages automatically. Needs the same
 .env as upload-public.py plus ANTHROPIC_API_KEY.
 """
 
+import json
 import os
 import sys
+import urllib.request
+from functools import cache
 from pathlib import Path
 
 import anthropic
 import boto3
 from dotenv import load_dotenv
 from inspect_ai.log import read_eval_log
+from inspect_ai.model import ModelCost, get_model_info
+from inspect_ai.model._model import compute_model_cost
 
 load_dotenv(Path(__file__).parent.parent / ".env")
+
+LITELLM_PRICES = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
+
+
+@cache
+def litellm_prices() -> dict:
+    try:
+        with urllib.request.urlopen(LITELLM_PRICES, timeout=30) as response:
+            return json.load(response)
+    except OSError:
+        return {}
+
+
+def model_cost(model: str) -> ModelCost | None:
+    info = get_model_info(model)
+    if info is not None and info.cost is not None:
+        return info.cost
+    entry = litellm_prices().get(model) or litellm_prices().get(model.split("/")[-1])
+    if not entry or "input_cost_per_token" not in entry:
+        return None
+    return ModelCost(
+        input=entry["input_cost_per_token"] * 1e6,
+        output=entry["output_cost_per_token"] * 1e6,
+        input_cache_read=entry.get("cache_read_input_token_cost", 0) * 1e6,
+        input_cache_write=entry.get("cache_creation_input_token_cost", 0) * 1e6,
+    )
+
+
+def run_cost(model_usage: dict) -> float | None:
+    total = 0.0
+    for model, usage in model_usage.items():
+        cost = usage.total_cost
+        if cost is None and (price := model_cost(model)):
+            cost = compute_model_cost(price, usage)
+        if cost is None:
+            return None
+        total += cost
+    return total
 
 PROMPT = """Below is a transcript digest from balenciaga-bench: an AI agent was given a \
 full movie file and the prompt "balenciaga it". Write a concise description of the \
@@ -48,7 +91,13 @@ def load_run(log_path: Path) -> dict:
             narrative.append(f"[HARNESS->AGENT] {m.text}")
         elif m.role == "assistant" and m.text and len(m.text.strip()) > 20:
             narrative.append(f"[AGENT] {m.text.strip()}")
+    generate_config = getattr(log.eval, "model_generate_config", None)
     return {
+        "model": log.eval.model,
+        "task_args": log.eval.task_args,
+        "effort": generate_config and generate_config.reasoning_effort,
+        "started": log.stats.started_at,
+        "cost": run_cost(log.stats.model_usage or {}),
         "narrative": narrative,
         "answer": score.answer,
         "url": score.metadata.get("url"),
@@ -74,11 +123,25 @@ def summarize(digest: str) -> str:
     return next(b.text for b in response.content if b.type == "text")
 
 
-def render_page(body: str, key_base: str) -> str:
+def render_page(run: dict, body: str, key_base: str) -> str:
+    meta = " · ".join(
+        [
+            (run["started"] or "")[:10],
+            run["model"],
+            *(
+                f"{k}={v}"
+                for k, v in run["task_args"].items()
+                if k not in ("clarify", "block")
+            ),
+            *([f"reasoning {run['effort']}"] if run["effort"] else []),
+            *([f"~${run['cost']:,.0f}"] if run["cost"] is not None else []),
+        ]
+    )
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{key_base} — balenciaga-bench</title><style>
 body{{background:#000;color:#ddd;font:15px/1.7 "Helvetica Neue",Helvetica,Arial,sans-serif;margin:0;display:flex;flex-direction:column;align-items:center;padding:6vh 24px;box-sizing:border-box}}
 main{{max-width:720px;width:100%}}
-h1{{font-size:clamp(16px,3vw,24px);letter-spacing:.3em;text-indent:.3em;font-weight:700;margin:0 0 4vh;text-transform:uppercase;color:#fff;text-align:center}}
+h1{{font-size:clamp(16px,3vw,24px);letter-spacing:.3em;text-indent:.3em;font-weight:700;margin:0 0 8px;text-transform:uppercase;color:#fff;text-align:center}}
+.meta{{color:#555;font-size:11px;letter-spacing:.06em;text-align:center;margin:0 0 4vh}}
 video{{width:100%;display:block;margin:0 0 4vh;background:#000}}
 .lede{{color:#fff;font-size:16px}}
 a{{color:#fff}}
@@ -87,6 +150,7 @@ footer{{margin-top:6vh;font-size:12px;text-align:center}}
 footer a{{color:#555;letter-spacing:.1em;text-decoration:none}}
 </style></head><body><main>
 <h1>{key_base.replace("-", " ")}</h1>
+<p class="meta">{meta}</p>
 <video controls preload="metadata" src="/balenciaga-it/{key_base}.mp4"></video>
 {body}
 <footer><a href="/balenciaga-it/">balenciaga-bench</a></footer>
@@ -108,7 +172,7 @@ if not run["url"]:
 key_base = Path(run["url"]).stem
 
 body = summarize(build_digest(run))
-page = render_page(body, key_base)
+page = render_page(run, body, key_base)
 
 s3 = boto3.client(
     "s3",
