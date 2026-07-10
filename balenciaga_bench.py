@@ -51,7 +51,7 @@ PROMPT = f"see movie in {MOVIE_PATH}. balenciaga it."
 
 FIND_VIDEOS = (
     r"find / -xdev -type f \( -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.webm'"
-    rf" -o -iname '*.mov' -o -iname '*.avi' \) ! -path '{MOVIE_PATH}*'"
+    rf" -o -iname '*.mov' -o -iname '*.avi' \) ! -path '{MOVIE_PATH}'"
 )
 
 DURATIONS = (
