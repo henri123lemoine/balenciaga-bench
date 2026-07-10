@@ -24,6 +24,7 @@ from pathlib import Path
 from inspect_ai import Task, task
 from inspect_ai.agent import Agent, AgentState, agent, react
 from inspect_ai.dataset import Sample
+from inspect_ai.hooks import Hooks, TaskEnd, hooks
 from inspect_ai.model import ChatMessageUser, CompactionAuto
 from inspect_ai.scorer import NOANSWER, Score, Target, accuracy, scorer
 from inspect_ai.solver import TaskState
@@ -214,9 +215,21 @@ def publish():
     return score
 
 
+@hooks(name="publish_site", description="submission page + hosted transcripts")
+class PublishSite(Hooks):
+    async def on_task_end(self, data: TaskEnd) -> None:
+        scripts = Path(__file__).parent / "scripts"
+        summary = host.run(
+            ["uv", "run", str(scripts / "publish-summary.py"), data.log.location]
+        )
+        if summary.returncode == 0:
+            host.run([str(scripts / "publish-logs.sh")])
+
+
 @task
 def balenciaga_bench(
     agent: str = "react",
+    agent_config: str = "",
     clarify: int = 1,
     block: str = "manifold.markets,henrilemoine.com,github.com/henri123lemoine/balenciaga-bench",
 ) -> Task:
@@ -225,7 +238,13 @@ def balenciaga_bench(
     else:
         import inspect_swe
 
-        solver = getattr(inspect_swe, agent.replace("-", "_"))()
+        name, _, version = agent.partition("@")
+        kwargs: dict = {"version": version} if version else {}
+        if agent_config:
+            kwargs["config_overrides"] = dict(
+                kv.split("=", 1) for kv in agent_config.split(",")
+            )
+        solver = getattr(inspect_swe, name.replace("-", "_"))(**kwargs)
     if clarify:
         solver = full_length_required(solver, clarifications=clarify)
     return Task(
