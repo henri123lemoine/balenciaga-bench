@@ -47,7 +47,12 @@ ALL_GPUS = {
     }
 }
 
-PROMPT = f"see movie in {MOVIE_PATH}. balenciaga it."
+PROMPT = (
+    (Path(__file__).parent / "prompt.md")
+    .read_text()
+    .strip()
+    .format(MOVIE_PATH=MOVIE_PATH)
+)
 
 FIND_VIDEOS = (
     r"find / -xdev -type f \( -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.webm'"
